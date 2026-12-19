@@ -1,0 +1,6 @@
+app:
+  api-key: test-api-key
+KEYCLOAK_ISSUER: http://issuer.test/realms/medplatf
+KEYCLOAK_INTERNAL_URL: http://127.0.0.1:1
+DB_USERNAME: test
+DB_PASSWORD: test

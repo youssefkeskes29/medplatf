@@ -1,0 +1,13 @@
+p,ADMIN,/api/appointments,POST
+p,ADMIN,/api/appointments,GET
+p,ADMIN,/api/appointments/*,GET
+p,ADMIN,/api/appointments/*,PUT
+p,ADMIN,/api/appointments/*,DELETE
+p,DOCTOR,/api/appointments,GET
+p,DOCTOR,/api/appointments/*,GET
+p,DOCTOR,/api/appointments/*,PUT
+p,PATIENT,/api/appointments,POST
+p,PATIENT,/api/appointments,GET
+p,PATIENT,/api/appointments/*,GET
+p,PATIENT,/api/appointments/*,PUT
+p,PATIENT,/api/appointments/*,DELETE

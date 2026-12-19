@@ -1,0 +1,123 @@
+# Production stack for the lab VM. Images come from the GitLab registry. Every secret is
+# required (no defaults), so a missing value stops `docker compose` instead of starting
+# something insecure. Only 3000 (web) and 8080 (Keycloak) are published.
+name: medplatf
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: medplatf-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
+      DB_USERNAME: ${DB_USERNAME:?DB_USERNAME is required}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./mysql-init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - medplatf-network
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$DB_PASSWORD\" mysql -h127.0.0.1 -u\"$$DB_USERNAME\" -e 'SELECT 1' medplatf_user_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:25.0
+    container_name: medplatf-keycloak
+    restart: unless-stopped
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD is required}
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:?KEYCLOAK_PUBLIC_URL is required}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+    command: start-dev --import-realm
+    ports:
+      - "8080:8080"
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+      # The prod realm: no dev users and no password-grant client.
+      - ./keycloak/prod/medplatf-realm.json:/opt/keycloak/data/import/medplatf-realm.json:ro
+      - ./keycloak/themes/medplatf:/opt/keycloak/themes/medplatf:ro
+    networks:
+      - medplatf-network
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  user-service:
+    image: ${CI_REGISTRY_IMAGE:?CI_REGISTRY_IMAGE is required}/user-service:${IMAGE_TAG:-latest}
+    container_name: medplatf-user-service
+    restart: unless-stopped
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/medplatf_user_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      DB_USERNAME: ${DB_USERNAME:?DB_USERNAME is required}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      API_KEY: ${API_KEY:?API_KEY is required}
+      KEYCLOAK_ISSUER: ${KEYCLOAK_PUBLIC_URL:?KEYCLOAK_PUBLIC_URL is required}/realms/medplatf
+      KEYCLOAK_INTERNAL_URL: http://keycloak:8080
+    depends_on:
+      mysql:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    networks:
+      - medplatf-network
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  appointment-service:
+    image: ${CI_REGISTRY_IMAGE:?CI_REGISTRY_IMAGE is required}/appointment-service:${IMAGE_TAG:-latest}
+    container_name: medplatf-appointment-service
+    restart: unless-stopped
+    environment:
+      DB_HOST: mysql
+      DB_NAME: medplatf_appointment_db
+      DB_USERNAME: ${DB_USERNAME:?DB_USERNAME is required}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      API_KEY: ${API_KEY:?API_KEY is required}
+      USER_SERVICE_URL: http://user-service:8081
+      KEYCLOAK_ISSUER: ${KEYCLOAK_PUBLIC_URL:?KEYCLOAK_PUBLIC_URL is required}/realms/medplatf
+      KEYCLOAK_INTERNAL_URL: http://keycloak:8080
+    depends_on:
+      mysql:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+    networks:
+      - medplatf-network
+
+  frontend:
+    image: ${CI_REGISTRY_IMAGE:?CI_REGISTRY_IMAGE is required}/frontend:${IMAGE_TAG:-latest}
+    container_name: medplatf-frontend
+    restart: unless-stopped
+    environment:
+      API_KEY: ${API_KEY:?API_KEY is required}
+    ports:
+      - "3000:8080"
+    depends_on:
+      user-service:
+        condition: service_healthy
+      appointment-service:
+        condition: service_healthy
+    networks:
+      - medplatf-network
+
+networks:
+  medplatf-network:
+    driver: bridge
+
+volumes:
+  mysql-data:
+  keycloak-data:

@@ -1,0 +1,8 @@
+* text=auto
+# Anything executed inside a Linux container must keep LF on Windows checkouts.
+*.sh text eol=lf
+gradlew text eol=lf
+*.template text eol=lf
+Dockerfile text eol=lf
+*.jar binary
+*.png binary

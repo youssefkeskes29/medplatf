@@ -1,0 +1,130 @@
+stages:
+  - test
+  - build
+  - deploy
+  - smoke
+
+# One pipeline per push: the merge request pipeline replaces the branch one.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
+# Required CI/CD variables (Settings > CI/CD > Variables):
+#   DEPLOY_ENABLED          set to "true" once a server exists; deploy and smoke are skipped until then
+#   VM_IP                   address of the target server
+#   VM_USER                 SSH user on the target server
+#   PUBLIC_KEYCLOAK_URL     URL browsers use for Keycloak, e.g. http://<server-ip>:8080
+#   MYSQL_ROOT_PASSWORD, DB_USERNAME, DB_PASSWORD, API_KEY, KEYCLOAK_ADMIN_PASSWORD
+#                           masked, passed to the playbook as environment variables
+#   DEPLOY_REGISTRY_USER, DEPLOY_REGISTRY_PASSWORD
+#                           masked, a registry deploy token the server uses to pull images
+variables:
+  IMAGE_TAG: $CI_COMMIT_SHORT_SHA
+
+test-frontend:
+  stage: test
+  image: node:22-alpine
+  variables:
+    VITE_KEYCLOAK_URL: http://localhost:8080
+    VITE_KEYCLOAK_REALM: medplatf
+    VITE_KEYCLOAK_CLIENT_ID: medplatf-frontend
+  script:
+    - cd medplatf-frontend
+    - npm ci
+    - npm test
+    - npm run build
+
+test-appointment-service:
+  stage: test
+  image: python:3.12-slim
+  script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends build-essential default-libmysqlclient-dev pkg-config
+    - cd medplatf-appointment-service
+    - pip install --no-cache-dir -r requirements-dev.txt
+    - pytest -q
+
+test-user-service:
+  stage: test
+  image: eclipse-temurin:21-jdk
+  services:
+    - docker:24.0-dind
+  variables:
+    # Testcontainers starts a real MySQL through this daemon.
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+    TESTCONTAINERS_HOST_OVERRIDE: docker
+    TESTCONTAINERS_RYUK_DISABLED: "true"
+  script:
+    - cd medplatf-user-service
+    - sh gradlew --no-daemon test
+
+.build:
+  stage: build
+  image: docker:24.0
+  services:
+    - docker:24.0-dind
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - docker build $BUILD_ARGS -t "$CI_REGISTRY_IMAGE/$IMAGE_NAME:$IMAGE_TAG" -t "$CI_REGISTRY_IMAGE/$IMAGE_NAME:latest" "$CONTEXT"
+    - docker push "$CI_REGISTRY_IMAGE/$IMAGE_NAME:$IMAGE_TAG"
+    # A feature branch must never replace the image the VM deploys.
+    - if [ "$CI_COMMIT_BRANCH" = "develop" ]; then docker push "$CI_REGISTRY_IMAGE/$IMAGE_NAME:latest"; fi
+
+build-user-service:
+  extends: .build
+  variables:
+    IMAGE_NAME: user-service
+    CONTEXT: ./medplatf-user-service
+
+build-appointment-service:
+  extends: .build
+  variables:
+    IMAGE_NAME: appointment-service
+    CONTEXT: ./medplatf-appointment-service
+
+build-frontend:
+  extends: .build
+  variables:
+    IMAGE_NAME: frontend
+    CONTEXT: ./medplatf-frontend
+    BUILD_ARGS: >-
+      --build-arg VITE_KEYCLOAK_URL=$PUBLIC_KEYCLOAK_URL
+      --build-arg VITE_KEYCLOAK_REALM=medplatf
+      --build-arg VITE_KEYCLOAK_CLIENT_ID=medplatf-frontend
+
+deploy:
+  stage: deploy
+  tags:
+    - local-vm
+  rules:
+    - if: $CI_COMMIT_BRANCH == "develop" && $DEPLOY_ENABLED == "true"
+  before_script:
+    - which ansible-playbook || (sudo apt-get update && sudo apt-get install -y ansible openssh-client)
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - ssh-keyscan -H "$VM_IP" >> ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+  script:
+    - printf '[medplatf]\n%s ansible_user=%s ansible_ssh_private_key_file=~/.ssh/id_ed25519\n' "$VM_IP" "$VM_USER" > ansible/hosts.ci
+    - >-
+      ansible-playbook -i ansible/hosts.ci ansible/playbook-deploy.yml
+      -e "image_tag=$IMAGE_TAG"
+
+smoke-test:
+  stage: smoke
+  tags:
+    - local-vm
+  rules:
+    - if: $CI_COMMIT_BRANCH == "develop" && $DEPLOY_ENABLED == "true"
+  script:
+    - curl -fsS "http://$VM_IP:3000/healthz"
+    - curl -fsS "http://$VM_IP:3000/" | grep -q '<div id="root">'
+    - curl -fsS "$PUBLIC_KEYCLOAK_URL/realms/medplatf/.well-known/openid-configuration" | grep -q "\"issuer\":\"$PUBLIC_KEYCLOAK_URL/realms/medplatf\""
+    # 401 proves nginx reached each backend, added the key, and auth still applies.
+    - test "$(curl -s -o /dev/null -w '%{http_code}' "http://$VM_IP:3000/api/users")" = 401
+    - test "$(curl -s -o /dev/null -w '%{http_code}' "http://$VM_IP:3000/api/appointments")" = 401

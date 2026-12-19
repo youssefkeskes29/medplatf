@@ -1,0 +1,51 @@
+# Serves the SPA and proxies /api to the two backends. X-API-Key is added here, so the
+# key never reaches the browser and no CORS is needed. The image's entrypoint runs
+# envsubst over this file at start-up; only variables set in the container are replaced.
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Docker's embedded DNS. With a variable in proxy_pass, the name is resolved per
+    # request, so nginx starts even if a backend is not up yet.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+    add_header X-Frame-Options SAMEORIGIN always;
+
+    proxy_set_header X-API-Key "${API_KEY}";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_read_timeout 30s;
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 'ok';
+    }
+
+    location ~ ^/api/(users|doctors|patients)(/|$) {
+        set $user_upstream http://${USER_SERVICE_HOST}:${USER_SERVICE_PORT};
+        proxy_pass $user_upstream;
+    }
+
+    location ~ ^/api/appointments(/|$) {
+        set $appointment_upstream http://${APPOINTMENT_SERVICE_HOST}:${APPOINTMENT_SERVICE_PORT};
+        proxy_pass $appointment_upstream;
+    }
+
+    location /assets/ {
+        expires 1y;
+        try_files $uri =404;
+    }
+
+    location / {
+        expires -1;
+        try_files $uri /index.html;
+    }
+}

@@ -1,0 +1,244 @@
+@import '@fontsource-variable/fraunces';
+@import '@fontsource-variable/geist';
+@import 'tailwindcss';
+
+@theme {
+  --color-ink: #0f1b2d;
+  --color-ink-soft: #5b6576;
+  --color-mist: #f6f3ec;
+  --color-line: #e3ddd0;
+  --color-paper: #fbf9f4;
+  --color-lagoon: #0e7c86;
+  --color-lagoon-deep: #0a5f67;
+  --color-pulse: #5fd0c6;
+  --color-amber: #c98a1b;
+  --color-rose: #ff6b57;
+  --color-rose-deep: #b8402f;
+  --color-coral: #ff6b57;
+  --color-lagoon-strong: #0a5f67;
+  --color-danger: #c0432f;
+  --color-rail: #0f1b2d;
+  --color-rail-text: #f6f3ec;
+  --color-field: #ffffff;
+  --font-sans: 'Geist Variable', system-ui, sans-serif;
+  --font-display: 'Fraunces Variable', Georgia, serif;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-ink: #ece7dc;
+  --color-ink-soft: #9aa3b2;
+  --color-mist: #0b1422;
+  --color-line: #233047;
+  --color-paper: #101c2e;
+  --color-field: #14223a;
+  --color-lagoon: #2aa3ad;
+  --color-lagoon-deep: #7fd6cf;
+  --color-rose-deep: #ffa597;
+  --color-rail: #070e19;
+}
+
+html {
+  background: var(--color-mist);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--color-lagoon) 22%, transparent);
+}
+
+@layer base {
+  h1, h2 {
+    font-family: var(--font-display);
+    font-weight: 400;
+    font-variation-settings: 'opsz' 96, 'SOFT' 50;
+    letter-spacing: -0.02em;
+  }
+}
+
+.display {
+  font-family: var(--font-display);
+  font-variation-settings: 'opsz' 144, 'SOFT' 60;
+  letter-spacing: -0.03em;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-lagoon);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+.on-ink :focus-visible,
+.on-ink:focus-visible {
+  outline-color: var(--color-pulse);
+}
+
+/* Lift: a hairline that darkens, no drop shadow. */
+.lift {
+  transition: border-color 0.25s ease, background-color 0.25s ease;
+}
+
+.lift:hover {
+  border-color: color-mix(in oklab, var(--color-ink) 28%, var(--color-line));
+}
+
+/* Pointer spotlight, positioned by the alive controller through --mx / --my. */
+.spot {
+  position: relative;
+  isolation: isolate;
+}
+
+.spot::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: var(--spot-o, 0);
+  transition: opacity 0.4s ease;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), color-mix(in oklab, var(--color-lagoon) 11%, transparent), transparent 65%);
+}
+
+/* Tilt with glare, driven by --rx / --ry / --gx / --gy. */
+[data-tilt] {
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform-style: preserve-3d;
+}
+
+[data-tilt].is-tilting {
+  transition: transform 0.08s linear;
+}
+
+[data-tilt]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: var(--spot-o, 0);
+  transition: opacity 0.4s ease;
+  background: radial-gradient(300px circle at var(--gx, 50%) var(--gy, 50%), rgb(255 255 255 / 0.22), transparent 60%);
+  mix-blend-mode: soft-light;
+}
+
+[data-magnetic] {
+  translate: var(--tx, 0) var(--ty, 0);
+  transition: translate 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+/* Custom cursor. Only shown for fine pointers once the controller has started. */
+.cursor-dot,
+.cursor-ring {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  pointer-events: none;
+  border-radius: 999px;
+  opacity: 0;
+  transition: opacity 0.3s ease, width 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), height 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), margin 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.3s ease, border-color 0.3s ease;
+}
+
+.cursor-dot {
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  background: var(--color-ink);
+}
+
+.cursor-ring {
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border: 1px solid color-mix(in oklab, var(--color-ink) 45%, transparent);
+}
+
+html.has-cursor .cursor-dot,
+html.has-cursor .cursor-ring {
+  opacity: 1;
+}
+
+html.has-cursor .cursor-ring.is-hover {
+  width: 58px;
+  height: 58px;
+  margin: -29px 0 0 -29px;
+  border-color: var(--color-lagoon);
+  background: color-mix(in oklab, var(--color-lagoon) 8%, transparent);
+}
+
+html.has-cursor .cursor-ring.is-down {
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+}
+
+html.has-cursor .cursor-dot.is-hover {
+  background: var(--color-lagoon);
+}
+
+.beat {
+  animation: beat 2.4s ease-in-out infinite;
+}
+
+@keyframes beat {
+  0%, 30%, 100% { scale: 1; }
+  10% { scale: 1.16; }
+  20% { scale: 1.04; }
+}
+
+.float {
+  animation: float 3.6s ease-in-out infinite;
+}
+
+@keyframes float {
+  50% { translate: 0 -5px; }
+}
+
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: color-mix(in oklab, var(--color-line) 55%, transparent);
+}
+
+.skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  translate: -100% 0;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--color-paper) 80%, transparent), transparent);
+  animation: shimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes shimmer {
+  to { translate: 100% 0; }
+}
+
+/* Thin animated underline for inline links. */
+.ink-link {
+  background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat;
+  transition: background-size 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.ink-link:hover {
+  background-size: 100% 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton::after, .beat, .float {
+    animation: none !important;
+  }
+
+  [data-tilt], [data-magnetic] {
+    transform: none !important;
+    translate: none !important;
+  }
+}

@@ -1,0 +1,2 @@
+ALTER TABLE users
+    ADD COLUMN keycloak_id VARCHAR(36) UNIQUE;

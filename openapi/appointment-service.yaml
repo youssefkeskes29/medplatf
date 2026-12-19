@@ -1,0 +1,272 @@
+definitions: {}
+info:
+  description: powered by Flasgger
+  termsOfService: /tos
+  title: MedPlatf Appointment Service API
+  version: 0.0.1
+paths:
+  /api/appointments:
+    get:
+      description: An admin sees all of them, a doctor or patient only their own.<br/>
+      responses:
+        '200':
+          description: Appointments visible to the caller, soonest first
+        '401':
+          description: Missing or invalid API key or token
+        '503':
+          description: Keycloak is unreachable
+      security:
+      - ApiKey: []
+        Bearer: []
+      summary: List appointments
+      tags:
+      - Appointments
+    post:
+      description: A patient can only book for themselves. Both the doctor and the
+        patient must have<br/>signed in at least once, because ownership is tracked
+        by Keycloak identity.<br/>
+      parameters:
+      - in: body
+        name: body
+        required: true
+        schema:
+          properties:
+            appointment_datetime:
+              description: Must be in the future. Treated as UTC if it has no offset.
+              format: date-time
+              type: string
+            appointment_type:
+              enum:
+              - CONSULTATION
+              - FOLLOW_UP
+              - CHECK_UP
+              - VACCINATION
+              type: string
+            doctor_id:
+              type: integer
+            notes:
+              maxLength: 1000
+              type: string
+            patient_id:
+              type: integer
+          required:
+          - doctor_id
+          - patient_id
+          - appointment_datetime
+          type: object
+      responses:
+        '201':
+          description: Appointment created
+        '400':
+          description: Validation error
+        '401':
+          description: Missing or invalid API key or token
+        '403':
+          description: Role not allowed, or a patient booking for someone else
+        '404':
+          description: Doctor or patient not found
+        '409':
+          description: Slot taken, outside the doctor's hours, or the doctor or patient
+            has not signed in yet
+        '503':
+          description: Keycloak or the user service is unreachable
+      security:
+      - ApiKey: []
+        Bearer: []
+      summary: Book an appointment
+      tags:
+      - Appointments
+  /api/appointments/availability:
+    get:
+      description: Returns times only, never who the appointment is with, so any role
+        can use it.<br/>
+      parameters:
+      - in: query
+        name: doctor_id
+        required: true
+        type: integer
+      - format: date-time
+        in: query
+        name: from
+        required: true
+        type: string
+      - format: date-time
+        in: query
+        name: to
+        required: true
+        type: string
+      responses:
+        '200':
+          description: Taken start times, as UTC timestamps
+        '400':
+          description: Validation error
+      security:
+      - ApiKey: []
+        Bearer: []
+      summary: List a doctor's taken times
+      tags:
+      - Appointments
+  /api/appointments/{appointment_id}:
+    delete:
+      description: Admins and the patient who owns the appointment only.<br/>
+      parameters:
+      - in: path
+        name: appointment_id
+        required: true
+        type: integer
+      responses:
+        '204':
+          description: Deleted
+        '403':
+          description: Role not allowed, or not your appointment
+        '404':
+          description: Not found
+      security:
+      - ApiKey: []
+        Bearer: []
+      summary: Delete an appointment
+      tags:
+      - Appointments
+    get:
+      parameters:
+      - in: path
+        name: appointment_id
+        required: true
+        type: integer
+      responses:
+        '200':
+          description: The appointment
+        '403':
+          description: Not your appointment
+        '404':
+          description: Not found
+      security:
+      - ApiKey: []
+        Bearer: []
+      summary: Get one appointment
+      tags:
+      - Appointments
+  /api/appointments/{appointment_id}/doctor-notes:
+    put:
+      description: Admins and the doctor who owns the appointment. The patient can
+        read them.<br/>
+      parameters:
+      - in: path
+        name: appointment_id
+        required: true
+        type: integer
+      - in: body
+        name: body
+        required: true
+        schema:
+          properties:
+            doctor_notes:
+              maxLength: 2000
+              type: string
+          required:
+          - doctor_notes
+          type: object
+      responses:
+        '200':
+          description: Updated appointment
+        '400':
+          description: Validation error
+        '403':
+          description: Role not allowed, or not your appointment
+        '404':
+          description: Not found
+      security:
+      - ApiKey: []
+        Bearer: []
+      summary: Save the doctor's consultation notes
+      tags:
+      - Appointments
+  /api/appointments/{appointment_id}/reschedule:
+    put:
+      description: Admins, and the doctor or patient who owns it. Only scheduled appointments
+        can move.<br/>
+      parameters:
+      - in: path
+        name: appointment_id
+        required: true
+        type: integer
+      - in: body
+        name: body
+        required: true
+        schema:
+          properties:
+            appointment_datetime:
+              format: date-time
+              type: string
+          required:
+          - appointment_datetime
+          type: object
+      responses:
+        '200':
+          description: Updated appointment
+        '400':
+          description: Validation error, including a time in the past
+        '403':
+          description: Not your appointment
+        '404':
+          description: Not found
+        '409':
+          description: Slot taken, outside the doctor's hours, or the appointment
+            is no longer scheduled
+      security:
+      - ApiKey: []
+        Bearer: []
+      summary: Move an appointment to a new time
+      tags:
+      - Appointments
+  /api/appointments/{appointment_id}/status:
+    put:
+      description: Admins and the doctor who owns it can set any status. A patient
+        can only cancel their own.<br/>
+      parameters:
+      - in: path
+        name: appointment_id
+        required: true
+        type: integer
+      - in: body
+        name: body
+        required: true
+        schema:
+          properties:
+            status:
+              enum:
+              - SCHEDULED
+              - COMPLETED
+              - CANCELLED
+              type: string
+          required:
+          - status
+          type: object
+      responses:
+        '200':
+          description: Updated appointment
+        '400':
+          description: Validation error
+        '403':
+          description: Role not allowed, or not your appointment
+        '404':
+          description: Not found
+        '409':
+          description: Reactivating would double-book the doctor
+      security:
+      - ApiKey: []
+        Bearer: []
+      summary: Change an appointment's status
+      tags:
+      - Appointments
+securityDefinitions:
+  ApiKey:
+    in: header
+    name: X-API-Key
+    type: apiKey
+  Bearer:
+    description: 'Enter: Bearer <your JWT token>'
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: '2.0'

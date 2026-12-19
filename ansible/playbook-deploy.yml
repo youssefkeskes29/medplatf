@@ -1,0 +1,88 @@
+---
+- name: Deploy medplatf stack on VM
+  hosts: medplatf
+  become: true
+
+  vars:
+    project_dest: "/home/{{ ansible_user }}/medplatf"
+    ci_registry: "{{ lookup('env', 'CI_REGISTRY') | default('registry.gitlab.com', true) }}"
+    ci_registry_user: "{{ lookup('env', 'DEPLOY_REGISTRY_USER') }}"
+    ci_registry_password: "{{ lookup('env', 'DEPLOY_REGISTRY_PASSWORD') }}"
+    ci_registry_image: "{{ lookup('env', 'CI_REGISTRY_IMAGE') }}"
+    image_tag: "latest"
+    compose_env:
+      CI_REGISTRY_IMAGE: "{{ ci_registry_image }}"
+      IMAGE_TAG: "{{ image_tag }}"
+      MYSQL_ROOT_PASSWORD: "{{ lookup('env', 'MYSQL_ROOT_PASSWORD') }}"
+      DB_USERNAME: "{{ lookup('env', 'DB_USERNAME') }}"
+      DB_PASSWORD: "{{ lookup('env', 'DB_PASSWORD') }}"
+      API_KEY: "{{ lookup('env', 'API_KEY') }}"
+      KEYCLOAK_ADMIN_PASSWORD: "{{ lookup('env', 'KEYCLOAK_ADMIN_PASSWORD') }}"
+      KEYCLOAK_PUBLIC_URL: "{{ lookup('env', 'PUBLIC_KEYCLOAK_URL') }}"
+
+  tasks:
+    - name: Ensure project directory exists on VM
+      ansible.builtin.file:
+        path: "{{ project_dest }}"
+        state: directory
+        owner: "{{ ansible_user }}"
+        mode: "0755"
+
+    - name: Copy docker-compose.prod.yml to VM
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../docker-compose.prod.yml"
+        dest: "{{ project_dest }}/docker-compose.prod.yml"
+        owner: "{{ ansible_user }}"
+        mode: "0644"
+
+    - name: Sync mysql-init and keycloak folders to VM
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../{{ item }}/"
+        dest: "{{ project_dest }}/{{ item }}/"
+        owner: "{{ ansible_user }}"
+        mode: "0755"
+      loop:
+        - mysql-init
+        - keycloak
+
+    - name: Log in to GitLab Container Registry
+      ansible.builtin.command:
+        cmd: docker login {{ ci_registry }} -u {{ ci_registry_user }} --password-stdin
+        stdin: "{{ ci_registry_password }}"
+      changed_when: false
+      no_log: true
+
+    - name: Pull images
+      ansible.builtin.command:
+        cmd: docker compose -f docker-compose.prod.yml pull
+        chdir: "{{ project_dest }}"
+      environment: "{{ compose_env }}"
+      changed_when: true
+      no_log: true
+
+    - name: Bring up the stack
+      ansible.builtin.command:
+        cmd: docker compose -f docker-compose.prod.yml up -d
+        chdir: "{{ project_dest }}"
+      environment: "{{ compose_env }}"
+      changed_when: true
+      no_log: true
+
+    - name: Wait for the frontend
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3000/healthz
+        status_code: 200
+      register: frontend_health
+      until: frontend_health.status == 200
+      retries: 40
+      delay: 5
+
+    - name: Read container status
+      ansible.builtin.command:
+        cmd: docker ps --format {% raw %}"{{.Names}}\t{{.Status}}"{% endraw %}
+      register: docker_ps
+      changed_when: false
+
+    - name: Display container status
+      ansible.builtin.debug:
+        var: docker_ps.stdout_lines
